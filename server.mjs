@@ -64,3 +64,9 @@ createServer(async(req,res)=>{
   res.end(page(['sent','ready'].includes(state)?state:'pending',email,demo))
  }catch{res.writeHead(503).end('Please contact Ancient Extracts for help.')}
 }).listen(port,env.HOST||'127.0.0.1',()=>console.log(mode,origin))
+// One-off operator task: invite every member of a Shopify customer segment, up to a fixed cap.
+// Logs counts only. Clear INVITE_SEGMENT afterwards.
+if(mode==='live'&&env.INVITE_SEGMENT){
+ const max=Number(env.MAX_INVITES)
+ api.segment(env.INVITE_SEGMENT,max).then(m=>console.log('invited',JSON.stringify(db.inviteMembers(m,max))),e=>console.error('Invitation task failed:',e.message))
+}

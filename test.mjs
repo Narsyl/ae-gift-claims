@@ -137,3 +137,33 @@ test('reopen only touches reviewed claims without a card',async()=>{
  assert.throws(()=>db.reopen(['bad']))
  db.close()
 })
+test('segment invitations are derived, capped and idempotent',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ae-'))
+ const path=join(dir,'claims.sqlite')
+ let db=ledger(path)
+ try{
+  const members=[{id:'11',email:'One@Example.com'},{id:'12',email:'two@example.com'},{id:'12',email:'dup@example.com'},{id:'13',email:''},{id:'x',email:'bad@example.com'}]
+  assert.throws(()=>db.inviteMembers(members,1))
+  assert.equal(db.count(),0)
+  assert.deepEqual(db.inviteMembers(members,10),{added:2,existing:0,skipped:3,total:2})
+  const link=db.linkToken('gid://shopify/Customer/11')
+  assert.match(link,/^[0-9a-f]{64}$/)
+  assert.equal(db.find(link).email,'one@example.com')
+  assert.equal(db.find(db.linkToken('gid://shopify/Customer/99')),undefined)
+  let calls=0
+  await db.claim(link,{verify:async()=>{},create:async()=>{calls++;return 'c'},notify:async()=>{}})
+  db.close()
+  db=ledger(path)
+  assert.equal(db.linkToken('gid://shopify/Customer/11'),link)
+  assert.deepEqual(db.inviteMembers(members,10),{added:0,existing:2,skipped:3,total:2})
+  assert.equal(db.find(link).state,'sent')
+ }finally{db.close();rmSync(dir,{recursive:true})}
+})
+test('segment reader pages through members and enforces the limit',async()=>{
+ const pages=[{totalCount:3,edges:[{node:{id:'gid://shopify/CustomerSegmentMember/1',defaultEmailAddress:{emailAddress:'a@example.com'}}},{node:{id:'gid://shopify/CustomerSegmentMember/2',defaultEmailAddress:null}}],pageInfo:{hasNextPage:true,endCursor:'c1'}},{totalCount:3,edges:[{node:{id:'gid://shopify/CustomerSegmentMember/3',defaultEmailAddress:{emailAddress:'c@example.com'}}}],pageInfo:{hasNextPage:false,endCursor:null}}]
+ let i=0
+ const mock=async(url,options)=>{const {variables}=JSON.parse(options.body);assert.equal(variables.after,i?'c1':null);return Response.json({data:{customerSegmentMembers:pages[i++]}})}
+ assert.deepEqual(await shopify('example.myshopify.com','fake',mock).segment('q'),[{id:'1',email:'a@example.com'},{id:'2',email:''},{id:'3',email:'c@example.com'}])
+ i=0
+ await assert.rejects(shopify('example.myshopify.com','fake',mock).segment('q',2))
+})

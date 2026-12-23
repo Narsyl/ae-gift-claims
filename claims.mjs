@@ -1,5 +1,5 @@
 import {DatabaseSync} from 'node:sqlite'
-import {createHash,randomBytes} from 'node:crypto'
+import {createHash,createHmac,randomBytes} from 'node:crypto'
 const digest=t=>createHash('sha256').update(t).digest('hex')
 export function ledger(path){
  const db=new DatabaseSync(path)
@@ -8,6 +8,34 @@ export function ledger(path){
  token TEXT PRIMARY KEY, customer TEXT UNIQUE, email TEXT UNIQUE,
  state TEXT DEFAULT 'ready', card TEXT UNIQUE, updated TEXT DEFAULT CURRENT_TIMESTAMP)`)
  const find=t=>db.prepare('SELECT * FROM claims WHERE token=?').get(digest(t))
+ db.exec('CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+ // One secret per ledger, created on first use and kept only on the volume. A customer's link is
+ // derived from it, so links can be recreated for the email platform without storing them.
+ function linkToken(customer){
+  db.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES('link_secret',?)").run(randomBytes(32).toString('hex'))
+  const {value}=db.prepare("SELECT value FROM meta WHERE key='link_secret'").get()
+  return createHmac('sha256',Buffer.from(value,'hex')).update(customer).digest('hex')
+ }
+ const count=()=>Number(db.prepare('SELECT COUNT(*) AS n FROM claims').get().n)
+ // Add many customers at once. Existing customers and emails are left untouched. Refuses to pass the cap.
+ function inviteMembers(members,max){
+  const valid=[],seen=new Set()
+  let skipped=0
+  for(let {id,email} of members){
+   email=String(email||'').trim().toLowerCase()
+   if(typeof id!=='string'||!/^\d+$/.test(id)||!/^[a-z0-9][a-z0-9._+%-]*@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)||seen.has(id)||seen.has(email)){skipped++;continue}
+   seen.add(id);seen.add(email)
+   valid.push({customer:'gid://shopify/Customer/'+id,email})
+  }
+  if(!Number.isInteger(max)||max<1||count()+valid.length>max)throw Error('Invitation cap exceeded')
+  let added=0
+  db.exec('BEGIN IMMEDIATE')
+  try{
+   for(const {customer,email} of valid)added+=Number(db.prepare('INSERT OR IGNORE INTO claims(token,customer,email) VALUES(?,?,?)').run(digest(linkToken(customer)),customer,email).changes)
+   db.exec('COMMIT')
+  }catch(e){db.exec('ROLLBACK');throw e}
+  return {added,existing:valid.length-added,skipped,total:count()}
+ }
  function invite(entries){
   db.exec('BEGIN IMMEDIATE')
   try{
@@ -59,7 +87,7 @@ export function ledger(path){
    console.error('Review Shopify before any retry. Christmas reference',row.token.slice(0,16))
   }
  }
- return {find,invite,seed,reopen,claim,close:()=>db.close()}
+ return {find,invite,seed,reopen,inviteMembers,linkToken,count,claim,close:()=>db.close()}
 }
 // key is a permanent Admin API token (legacy custom app) or {id,secret} for a Dev Dashboard app.
 export function shopify(shop,key,request=fetch){
@@ -95,6 +123,18 @@ export function shopify(shop,key,request=fetch){
   return data
  }
  return {
+  // Read every member of a customer segment query: numeric customer ID and default email only.
+  async segment(query,limit=5000){
+   const members=[]
+   let after=null
+   for(;;){
+    const {customerSegmentMembers:c}=await gql('query Members($q:String!,$after:String){customerSegmentMembers(first:250,query:$q,after:$after){totalCount edges{node{id defaultEmailAddress{emailAddress}}} pageInfo{hasNextPage endCursor}}}',{q:query,after})
+    if(c.totalCount>limit)throw Error('Segment larger than limit')
+    for(const {node} of c.edges)members.push({id:String(node.id).split('/').at(-1),email:node.defaultEmailAddress?.emailAddress||''})
+    if(!c.pageInfo.hasNextPage)return members
+    after=c.pageInfo.endCursor
+   }
+  },
   async verify(row){
    const {shop,customer}=await gql('query Verify($id:ID!){shop{currencyCode} customer(id:$id){defaultEmailAddress{emailAddress}}}',{id:row.customer})
    if(shop.currencyCode!=='GBP'||customer?.defaultEmailAddress?.emailAddress?.toLowerCase()!==row.email)throw Error('Mismatch')
