@@ -87,7 +87,9 @@ export function ledger(path){
    console.error('Review Shopify before any retry. Christmas reference',row.token.slice(0,16))
   }
  }
- return {find,invite,seed,reopen,inviteMembers,linkToken,count,claim,close:()=>db.close()}
+ // Unclaimed invitations whose link can be recreated from the ledger secret.
+ const pending=()=>db.prepare("SELECT customer,email,token FROM claims WHERE state='ready'").all().map(r=>({email:r.email,link:linkToken(r.customer),token:r.token})).filter(r=>digest(r.link)===r.token).map(({email,link})=>({email,link}))
+ return {find,invite,seed,reopen,inviteMembers,linkToken,count,pending,claim,close:()=>db.close()}
 }
 // key is a permanent Admin API token (legacy custom app) or {id,secret} for a Dev Dashboard app.
 export function shopify(shop,key,request=fetch){
@@ -149,4 +151,30 @@ export function shopify(shop,key,request=fetch){
    if(r.userErrors.length||r.giftCard?.id!==id)throw Error('Notification failed')
   }
  }
+}
+
+// Write each customer's claim link onto their Klaviyo profile as a custom property. Setting a
+// property is repeatable, so rate-limited or failed calls are retried. Returns counts only.
+export async function klaviyoSync(key,property,entries,origin,request=fetch,wait=ms=>new Promise(r=>setTimeout(r,ms))){
+ if(!key||!/^[A-Za-z0-9_]{1,40}$/.test(property)||!/^https:\/\/[a-z0-9.-]+$/.test(origin))throw Error('Missing Klaviyo configuration')
+ let updated=0,created=0,failed=0
+ for(const {email,link} of entries){
+  let done=false
+  for(let attempt=0;attempt<5&&!done;attempt++){
+   let res
+   try{
+    res=await request('https://a.klaviyo.com/api/profile-import',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+     headers:{Authorization:'Klaviyo-API-Key '+key,accept:'application/vnd.api+json','content-type':'application/vnd.api+json',revision:'2026-10-15'},
+     body:JSON.stringify({data:{type:'profile',attributes:{email,properties:{[property]:origin+'/claim/'+link}}}})})
+   }catch{await wait(1000*(attempt+1));continue}
+   if(res.status===200){updated++;done=true}
+   else if(res.status===201){created++;done=true}
+   else if(res.status===401||res.status===403)throw Error('Klaviyo rejected the API key (HTTP '+res.status+')')
+   else if(res.status===429||res.status>=500)await wait(Math.min(30,Number(res.headers.get('retry-after'))||attempt+1)*1000)
+   else break
+  }
+  if(!done)failed++
+  await wait(90)
+ }
+ return {updated,created,failed,total:entries.length}
 }

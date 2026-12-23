@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {ledger,shopify} from './claims.mjs'
+import {ledger,shopify,klaviyoSync} from './claims.mjs'
 const user={id:'1',email:'alex@example.com'}
 for(const fail of ['none','currency','email','create','notify','timeout']){
  test(fail,async()=>{
@@ -166,4 +166,34 @@ test('segment reader pages through members and enforces the limit',async()=>{
  assert.deepEqual(await shopify('example.myshopify.com','fake',mock).segment('q'),[{id:'1',email:'a@example.com'},{id:'2',email:''},{id:'3',email:'c@example.com'}])
  i=0
  await assert.rejects(shopify('example.myshopify.com','fake',mock).segment('q',2))
+})
+
+test('klaviyo sync sends each unclaimed link once and retries rate limits',async()=>{
+ const db=ledger(':memory:')
+ db.inviteMembers([{id:'21',email:'k1@example.com'},{id:'22',email:'k2@example.com'},{id:'23',email:'k3@example.com'}],10)
+ db.seed([{digest:'b'.repeat(64),id:'24',email:'seeded@example.com'}])
+ await db.claim(db.linkToken('gid://shopify/Customer/23'),{verify:async()=>{},create:async()=>'c',notify:async()=>{}})
+ const entries=db.pending()
+ assert.deepEqual(entries.map(e=>e.email).sort(),['k1@example.com','k2@example.com'])
+ const seen=[]
+ let limited=false
+ const mock=async(url,options)=>{
+  assert.equal(url,'https://a.klaviyo.com/api/profile-import')
+  assert.equal(options.headers.Authorization,'Klaviyo-API-Key pk_test')
+  const a=JSON.parse(options.body).data.attributes
+  if(a.email==='k2@example.com'&&!limited){limited=true;return new Response('',{status:429,headers:{'retry-after':'1'}})}
+  seen.push(a)
+  return new Response('{}',{status:a.email==='k1@example.com'?200:201})
+ }
+ const r=await klaviyoSync('pk_test','AE_Xmas26',entries,'https://gifts.example.com',mock,async()=>{})
+ assert.deepEqual(r,{updated:1,created:1,failed:0,total:2})
+ for(const a of seen){
+  const link=a.properties.AE_Xmas26
+  assert.match(link,/^https:\/\/gifts\.example\.com\/claim\/[0-9a-f]{64}$/)
+  assert.equal(db.find(link.split('/').at(-1)).email,a.email)
+ }
+ await assert.rejects(klaviyoSync('bad','AE_Xmas26',entries,'https://gifts.example.com',async()=>new Response('',{status:401}),async()=>{}))
+ await assert.rejects(klaviyoSync('','AE_Xmas26',entries,'https://gifts.example.com',mock,async()=>{}))
+ assert.deepEqual(await klaviyoSync('pk_test','AE_Xmas26',entries,'https://gifts.example.com',async()=>new Response('',{status:400}),async()=>{}),{updated:0,created:0,failed:2,total:2})
+ db.close()
 })

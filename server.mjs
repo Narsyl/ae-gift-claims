@@ -1,6 +1,6 @@
 import {readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {createServer} from 'node:http'
-import {ledger,shopify} from './claims.mjs'
+import {ledger,shopify,klaviyoSync} from './claims.mjs'
 import {page} from './page.mjs'
 import {limiter} from './limit.mjs'
 const allow=limiter()
@@ -69,4 +69,10 @@ createServer(async(req,res)=>{
 if(mode==='live'&&env.INVITE_SEGMENT){
  const max=Number(env.MAX_INVITES)
  api.segment(env.INVITE_SEGMENT,max).then(m=>console.log('invited',JSON.stringify(db.inviteMembers(m,max))),e=>console.error('Invitation task failed:',e.message))
+}
+
+// One-off operator task: put every unclaimed customer's link on their Klaviyo profile.
+// Logs counts only. Clear KLAVIYO_SYNC afterwards.
+if(mode==='live'&&env.KLAVIYO_SYNC){
+ klaviyoSync(env.KLAVIYO_API_KEY,env.KLAVIYO_SYNC,db.pending(),origin).then(r=>console.log('klaviyo',JSON.stringify(r)),e=>console.error('Klaviyo sync failed:',e.message))
 }
