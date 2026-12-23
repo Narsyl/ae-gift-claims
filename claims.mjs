@@ -40,12 +40,34 @@ export function ledger(path){
  }
  return {find,invite,claim,close:()=>db.close()}
 }
+// key is a permanent Admin API token (legacy custom app) or {id,secret} for a Dev Dashboard app.
 export function shopify(shop,key,request=fetch){
- if(!/^[a-z0-9-]+\.myshopify\.com$/.test(shop)||!key)throw Error('Missing Shopify configuration')
+ const client=typeof key==='object'&&key!==null
+ if(!/^[a-z0-9-]+\.myshopify\.com$/.test(shop)||!(client?key.id&&key.secret:key))throw Error('Missing Shopify configuration')
+ let cached='',expires=0,pending=null
+ // Client credentials tokens last 24 hours. Reuse one until five minutes before expiry.
+ async function token(){
+  if(!client)return key
+  if(cached&&Date.now()<expires)return cached
+  pending||=(async()=>{
+   const res=await request('https://'+shop+'/admin/oauth/access_token',{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({grant_type:'client_credentials',client_id:key.id,client_secret:key.secret}).toString()})
+   if(!res.ok)throw Error('Shopify token failure')
+   const {access_token,expires_in}=await res.json()
+   if(!access_token)throw Error('Shopify token missing')
+   cached=access_token
+   expires=Date.now()+Math.max(0,(Number(expires_in)||0)-300)*1000
+   return cached
+  })().finally(()=>{pending=null})
+  return pending
+ }
  async function gql(query,variables){
+  const access=await token()
   const res=await request('https://'+shop+'/admin/api/2026-10/graphql.json',{
    method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
-   headers:{'Content-Type':'application/json','X-Shopify-Access-Token':key},body:JSON.stringify({query,variables})})
+   headers:{'Content-Type':'application/json','X-Shopify-Access-Token':access},body:JSON.stringify({query,variables})})
   if(!res.ok)throw Error('Shopify HTTP failure')
   const {data,errors}=await res.json()
   if(errors?.length||!data)throw Error('GraphQL error')

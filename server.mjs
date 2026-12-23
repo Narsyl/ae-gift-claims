@@ -22,7 +22,7 @@ if(mode==='invite'){
 const origin=env.PUBLIC_ORIGIN||(demo?(env.RAILWAY_PUBLIC_DOMAIN?'https://'+env.RAILWAY_PUBLIC_DOMAIN:'http://127.0.0.1:'+port):'')
 if(!demo&&env.RAILWAY_SERVICE_ID&&(!env.RAILWAY_VOLUME_MOUNT_PATH||env.DB_PATH!==env.RAILWAY_VOLUME_MOUNT_PATH+'/christmas.sqlite'))throw Error('Persistent claim volume required')
 if(!demo&&(env.ALLOW_ISSUE!=='CHRISTMAS_10_GBP'||!/^https:\/\/[a-z0-9.-]+$/.test(origin)))throw Error('Live issuance disabled or missing HTTPS origin')
-const api=demo?{verify:async()=>{},create:async()=>'simulated',notify:async()=>{}}:shopify(env.SHOP,env.SHOPIFY_TOKEN)
+const api=demo?{verify:async()=>{},create:async()=>'simulated',notify:async()=>{}}:shopify(env.SHOP,env.SHOPIFY_CLIENT_ID||env.SHOPIFY_CLIENT_SECRET?{id:env.SHOPIFY_CLIENT_ID,secret:env.SHOPIFY_CLIENT_SECRET}:env.SHOPIFY_TOKEN)
 
 createServer(async(req,res)=>{
  res.setHeader('Cache-Control','private, no-store')

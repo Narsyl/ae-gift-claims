@@ -60,3 +60,44 @@ test('reopening the ledger cannot issue a duplicate',async()=>{
   assert.equal(db.find(t).state,'sent')
  }finally{db.close();rmSync(dir,{recursive:true})}
 })
+test('client credentials token is fetched once and reused',async()=>{
+ const db=ledger(':memory:')
+ const token=db.invite([user]).trim().split(',').at(-1)
+ let grants=0
+ const api=shopify('example.myshopify.com',{id:'client',secret:'hidden'},async(url,options)=>{
+  if(url.endsWith('/admin/oauth/access_token')){
+   grants++
+   const form=new URLSearchParams(options.body)
+   assert.equal(form.get('grant_type'),'client_credentials')
+   assert.equal(form.get('client_id'),'client')
+   assert.equal(form.get('client_secret'),'hidden')
+   assert.equal(form.has('scope'),false)
+   return Response.json({access_token:'day-token',scope:'write_gift_cards',expires_in:86399})
+  }
+  assert.equal(options.headers['X-Shopify-Access-Token'],'day-token')
+  const {query}=JSON.parse(options.body)
+  const ok=data=>Response.json({data})
+  if(query.includes('Verify'))return ok({shop:{currencyCode:'GBP'},customer:{defaultEmailAddress:{emailAddress:user.email}}})
+  if(query.includes('Issue'))return ok({giftCardCreate:{giftCard:{id:'card'},userErrors:[]}})
+  return ok({giftCardSendNotificationToCustomer:{giftCard:{id:'card'},userErrors:[]}})
+ })
+ await db.claim(token,api)
+ assert.equal(db.find(token).state,'sent')
+ assert.equal(grants,1)
+ db.close()
+})
+test('incomplete or refused client credentials never issue',async()=>{
+ assert.throws(()=>shopify('example.myshopify.com',{id:'client',secret:''}))
+ const db=ledger(':memory:')
+ const token=db.invite([user]).trim().split(',').at(-1)
+ let calls=0
+ const api=shopify('example.myshopify.com',{id:'client',secret:'wrong'},async url=>{
+  if(url.endsWith('/admin/oauth/access_token'))return new Response('',{status:401})
+  calls++
+  return Response.json({data:{}})
+ })
+ await db.claim(token,api)
+ assert.equal(calls,0)
+ assert.equal(db.find(token).state,'review')
+ db.close()
+})
