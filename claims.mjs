@@ -22,6 +22,20 @@ export function ledger(path){
    return ['Email,AE_Xmas26',...rows].join('\n')+'\n'
   }catch(e){db.exec('ROLLBACK');throw e}
  }
+ // Add invitations by token digest so the token itself never reaches the server's settings or logs.
+ // Existing rows are never touched, so restarting cannot reopen a claimed invitation.
+ function seed(entries){
+  if(!Array.isArray(entries))throw Error('Invalid seed')
+  db.exec('BEGIN IMMEDIATE')
+  try{
+   for(let {digest:d,id,email} of entries){
+    email=String(email).trim().toLowerCase()
+    if(!/^[0-9a-f]{64}$/.test(d)||typeof id!=='string'||!/^\d+$/.test(id)||!/^[a-z0-9][a-z0-9._+%-]*@[a-z0-9.-]+\.[a-z]{2,}$/.test(email))throw Error('Invalid seed entry')
+    db.prepare('INSERT OR IGNORE INTO claims(token,customer,email) VALUES(?,?,?)').run(d,'gid://shopify/Customer/'+id,email)
+   }
+   db.exec('COMMIT')
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
  async function claim(t,api){
   const row=find(t)
   if(!row||row.state!=='ready')return
@@ -38,7 +52,7 @@ export function ledger(path){
    console.error('Review Shopify before any retry. Christmas reference',row.token.slice(0,16))
   }
  }
- return {find,invite,claim,close:()=>db.close()}
+ return {find,invite,seed,claim,close:()=>db.close()}
 }
 // key is a permanent Admin API token (legacy custom app) or {id,secret} for a Dev Dashboard app.
 export function shopify(shop,key,request=fetch){

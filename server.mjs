@@ -9,8 +9,9 @@ const env=process.env, mode=process.argv[2]||env.CLAIM_MODE||'demo'
 if(!['invite','live','demo'].includes(mode))throw Error('Choose invite, demo or live')
 const demo=mode==='demo',port=Number(env.PORT||3030)
 if(!demo&&!env.DB_PATH?.startsWith('/'))throw Error('Set DB_PATH on persistent disk')
-if(mode==='live'&&!existsSync(env.DB_PATH))throw Error('Invitation database missing')
+if(mode==='live'&&!existsSync(env.DB_PATH)&&!env.SEED_INVITES)throw Error('Invitation database missing')
 const db=ledger(demo?':memory:':env.DB_PATH)
+if(mode==='live'&&env.SEED_INVITES)db.seed(JSON.parse(env.SEED_INVITES))
 if(mode==='invite'){
  const output=process.argv[4]
  if(!output||existsSync(output))throw Error('Specify a new private CSV output path')

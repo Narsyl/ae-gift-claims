@@ -101,3 +101,25 @@ test('incomplete or refused client credentials never issue',async()=>{
  assert.equal(db.find(token).state,'review')
  db.close()
 })
+import {createHash} from 'node:crypto'
+test('seeding by digest is idempotent and never reopens a claim',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ae-'))
+ const path=join(dir,'claims.sqlite')
+ const secret='a'.repeat(64)
+ const entry={digest:createHash('sha256').update(secret).digest('hex'),id:'7',email:'Seed@Example.com'}
+ let calls=0
+ const api={verify:async()=>{},create:async()=>{calls++;return 'mock'},notify:async()=>{}}
+ let db=ledger(path)
+ try{
+  assert.throws(()=>db.seed([{...entry,digest:'short'}]))
+  db.seed([entry])
+  assert.equal(db.find(secret).email,'seed@example.com')
+  await db.claim(secret,api)
+  db.close()
+  db=ledger(path)
+  db.seed([entry])
+  assert.equal(db.find(secret).state,'sent')
+  await db.claim(secret,api)
+  assert.equal(calls,1)
+ }finally{db.close();rmSync(dir,{recursive:true})}
+})
