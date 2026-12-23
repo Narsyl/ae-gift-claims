@@ -34,8 +34,8 @@ createServer(async(req,res)=>{
  try{
   const path=req.url.split('?')[0]
   if(path==='/healthz'&&req.method==='GET')return res.writeHead(200).end('ok')
-  if(/^\/assets\/(gift|logo)\.png$/.test(path)){
-   res.setHeader('Content-Type','image/png')
+  if(/^\/assets\/((gift|logo)\.png|hero\.jpg)$/.test(path)){
+   res.setHeader('Content-Type',path.endsWith('.jpg')?'image/jpeg':'image/png')
    return res.end(readFileSync(new URL('.'+path,import.meta.url)))
   }
   if(demo&&['/','/confirmed'].includes(path)){
