@@ -36,6 +36,13 @@ export function ledger(path){
    db.exec('COMMIT')
   }catch(e){db.exec('ROLLBACK');throw e}
  }
+ // Operator action after reconciling with Shopify: reopen a reviewed claim that never produced a card.
+ function reopen(digests){
+  if(!Array.isArray(digests)||digests.some(d=>!/^[0-9a-f]{64}$/.test(d)))throw Error('Invalid reopen list')
+  let n=0
+  for(const d of digests)n+=db.prepare("UPDATE claims SET state='ready',updated=CURRENT_TIMESTAMP WHERE token=? AND state='review' AND card IS NULL").run(d).changes
+  return Number(n)
+ }
  async function claim(t,api){
   const row=find(t)
   if(!row||row.state!=='ready')return
@@ -52,7 +59,7 @@ export function ledger(path){
    console.error('Review Shopify before any retry. Christmas reference',row.token.slice(0,16))
   }
  }
- return {find,invite,seed,claim,close:()=>db.close()}
+ return {find,invite,seed,reopen,claim,close:()=>db.close()}
 }
 // key is a permanent Admin API token (legacy custom app) or {id,secret} for a Dev Dashboard app.
 export function shopify(shop,key,request=fetch){

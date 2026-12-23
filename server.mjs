@@ -12,6 +12,7 @@ if(!demo&&!env.DB_PATH?.startsWith('/'))throw Error('Set DB_PATH on persistent d
 if(mode==='live'&&!existsSync(env.DB_PATH)&&!env.SEED_INVITES)throw Error('Invitation database missing')
 const db=ledger(demo?':memory:':env.DB_PATH)
 if(mode==='live'&&env.SEED_INVITES)db.seed(JSON.parse(env.SEED_INVITES))
+if(mode==='live'&&env.REOPEN_REVIEW)console.log('reopened',db.reopen(JSON.parse(env.REOPEN_REVIEW)))
 if(mode==='invite'){
  const output=process.argv[4]
  if(!output||existsSync(output))throw Error('Specify a new private CSV output path')

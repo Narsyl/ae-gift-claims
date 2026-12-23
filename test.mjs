@@ -123,3 +123,17 @@ test('seeding by digest is idempotent and never reopens a claim',async()=>{
   assert.equal(calls,1)
  }finally{db.close();rmSync(dir,{recursive:true})}
 })
+test('reopen only touches reviewed claims without a card',async()=>{
+ const db=ledger(':memory:')
+ const d=t=>createHash('sha256').update(t).digest('hex')
+ const [a,b,c]=db.invite([{id:'1',email:'a@example.com'},{id:'2',email:'b@example.com'},{id:'3',email:'c@example.com'}]).trim().split('\n').slice(1).map(l=>l.split(',')[1])
+ await db.claim(a,{verify:async()=>{throw Error()},create:async()=>'x',notify:async()=>{}})
+ await db.claim(b,{verify:async()=>{},create:async()=>'card-b',notify:async()=>{throw Error()}})
+ await db.claim(c,{verify:async()=>{},create:async()=>'card-c',notify:async()=>{}})
+ assert.equal(db.reopen([d(a),d(b),d(c)]),1)
+ assert.equal(db.find(a).state,'ready')
+ assert.equal(db.find(b).state,'review')
+ assert.equal(db.find(c).state,'sent')
+ assert.throws(()=>db.reopen(['bad']))
+ db.close()
+})
