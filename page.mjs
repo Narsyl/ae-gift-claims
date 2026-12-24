@@ -16,11 +16,13 @@ h1{font:italic clamp(32px,10vw,41px)/54px Georgia,serif;color:#701427;letter-spa
 p{margin:0 24px;overflow-wrap:anywhere}strong{display:block;margin-top:7px}
 button,.shop{display:block;width:86%;border:0;border-radius:40px;background:#103c30;color:#fff6e6;margin:30px auto;padding:0;font:bold 20px/68px Arial;text-decoration:none;cursor:pointer}
 button:hover,.shop:hover{background:#701427}.hint{font-size:16px;line-height:24px;margin-top:30px}
+.delivery{margin:24px 24px 0;padding:18px 16px;background:#f5ead7;border:1px solid #e5d5bb;border-radius:12px;font-size:15px;line-height:23px;text-align:left}.delivery strong{margin:0 0 8px;color:#701427}.delivery p{margin:0 0 8px}.delivery p:last-child{margin:0}
 aside{background:#701427;color:white;font-size:14px;padding:5px}
 </style></head><body><header><img width="150" src="/assets/logo.png" alt="Ancient Extracts"></header>
 ${demo?'<aside>Preview only · No gift card or email will be sent</aside>':''}
 <main><img class="card" src="/assets/gift.png" alt="£10 Ancient Extracts gift card">
 <h1>${title}</h1><p>${copy}<strong>${mask}</strong></p>
 ${state==='ready'?'<form method="post"><button type="submit">'+action+'</button></form>':state==='sent'?'<a class="shop" href="https://ancientextracts.co.uk/">'+action+'</a>':''}
-<p class="hint">${hint}</p></main></body></html>`
+<p class="hint">${hint}</p>
+${state==='sent'?'<section class="delivery"><strong>Can’t find your gift card email?</strong><p>Allow a few minutes, then search for Ancient Extracts or Gift card in your mailbox.</p><p><b>Gmail:</b> Check Promotions, Updates and Spam.<br><b>Outlook / Hotmail:</b> Check Other and Junk Email.<br><b>Apple Mail:</b> Check Transactions, Promotions and Junk, if available.</p><p>Still nothing after 15 minutes? Reply to your original Christmas email and we’ll help.</p></section>':''}</main></body></html>`
 }
